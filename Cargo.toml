@@ -36,6 +36,7 @@ sandbox-core = { path = "crates/sandbox-core" }
 wasmtime = { version = "51.0.0", features = ["component-model", "async", "pooling-allocator", "cranelift"] }
 wasmtime-wasi = { version = "51.0.0", features = ["p2", "p3"] }
 wasmtime-wasi-http = { version = "51.0.0", features = ["p3"] }
+wasmtime-wasi-io = "51.0.0"
 wasmparser = "0.263.0"
 
 # Async Runtime & Utilities
