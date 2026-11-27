@@ -1,0 +1,5 @@
+[build]
+# Keep host workspace clean; guest builds use guests/Cargo.toml explicitly
+
+[alias]
+lint = "clippy --workspace --all-targets -- -D warnings"
