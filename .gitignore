@@ -1,0 +1,28 @@
+# Rust / Cargo
+target/
+Cargo.lock.bak
+**/*.rs.bk
+*.profraw
+*.profdata
+
+# Guests dist is intentionally tracked, exclude guest target build dir
+guests/target/
+
+# Web frontend
+web/node_modules/
+web/dist/
+web/.vite/
+web/playwright-report/
+web/test-results/
+
+# OS & Editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Temporary & Logs
+*.log
+tmp/
