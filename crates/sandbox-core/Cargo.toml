@@ -19,7 +19,6 @@ hickory-resolver.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
-hyper-rustls.workspace = true
 hyper-util.workspace = true
 jiff.workspace = true
 parking_lot.workspace = true
@@ -42,6 +41,7 @@ wasmparser.workspace = true
 wasmtime.workspace = true
 wasmtime-wasi.workspace = true
 wasmtime-wasi-http.workspace = true
+wasmtime-wasi-io.workspace = true
 webpki-roots.workspace = true
 
 [dev-dependencies]

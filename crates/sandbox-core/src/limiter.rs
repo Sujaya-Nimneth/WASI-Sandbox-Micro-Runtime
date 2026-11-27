@@ -1,7 +1,12 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use sandbox_policy::MemoryPolicy;
+use serde_json::json;
 use wasmtime::{ResourceLimiter, Result as WasmResult};
+
+use crate::report::{Decision, TraceCategory};
+use crate::tracer::HostcallTracer;
 
 /// Enforces linear memory, table size, and instance count ceilings per sandbox store.
 #[derive(Debug)]
@@ -10,17 +15,19 @@ pub struct SandboxResourceLimiter {
     peak_memory_bytes: AtomicU64,
     memory_limit_denied: AtomicBool,
     table_limit_denied: AtomicBool,
+    tracer: Option<Arc<HostcallTracer>>,
 }
 
 impl SandboxResourceLimiter {
     /// Creates a new limiter from [`MemoryPolicy`].
     #[must_use]
-    pub const fn new(policy: MemoryPolicy) -> Self {
+    pub const fn new(policy: MemoryPolicy, tracer: Option<Arc<HostcallTracer>>) -> Self {
         Self {
             policy,
             peak_memory_bytes: AtomicU64::new(0),
             memory_limit_denied: AtomicBool::new(false),
             table_limit_denied: AtomicBool::new(false),
+            tracer,
         }
     }
 
@@ -65,6 +72,20 @@ impl ResourceLimiter for SandboxResourceLimiter {
                 .fetch_max(current as u64, Ordering::Relaxed);
             if !allowed_by_policy {
                 self.memory_limit_denied.store(true, Ordering::Relaxed);
+                if let Some(tracer) = &self.tracer {
+                    tracer.record(
+                        TraceCategory::Resource,
+                        "memory_grow",
+                        "linear_memory",
+                        Decision::Denied,
+                        Some("memory.max_linear_memory_bytes".into()),
+                        json!({
+                            "current_bytes": current,
+                            "desired_bytes": desired,
+                            "limit_bytes": self.policy.max_linear_memory_bytes,
+                        }),
+                    );
+                }
             }
             Ok(false)
         }
@@ -83,6 +104,19 @@ impl ResourceLimiter for SandboxResourceLimiter {
         } else {
             if !allowed_by_policy {
                 self.table_limit_denied.store(true, Ordering::Relaxed);
+                if let Some(tracer) = &self.tracer {
+                    tracer.record(
+                        TraceCategory::Resource,
+                        "table_grow",
+                        "wasm_table",
+                        Decision::Denied,
+                        Some("memory.max_table_elements".into()),
+                        json!({
+                            "desired_elements": desired,
+                            "limit_elements": self.policy.max_table_elements,
+                        }),
+                    );
+                }
             }
             Ok(false)
         }
