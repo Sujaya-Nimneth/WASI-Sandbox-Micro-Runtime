@@ -8,13 +8,13 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
-use wasmtime::component::{Component, Linker, ResourceTable};
+use wasmtime::component::{Component, ResourceTable};
 use wasmtime::{Store, Trap};
 use wasmtime_wasi::{I32Exit, WasiCtx};
 use wasmtime_wasi_http::WasiHttpCtx;
 
 use crate::cache::CachedComponent;
-use crate::compat::{SandboxStoreState, p2, p3};
+use crate::compat::SandboxStoreState;
 use crate::deterministic::{SandboxMonotonicClock, SandboxRng, SandboxWallClock};
 use crate::engine::SandboxRuntime;
 use crate::error::SandboxError;
@@ -144,14 +144,12 @@ impl SandboxRuntime {
             stdout_pipe.clone(),
             stderr_pipe.clone(),
         )?;
-        let linker = self.build_linker(wasi_standard)?;
 
         let pre_start = Instant::now();
         let timeout_dur = Duration::from_millis(req.policy.cpu.wall_timeout_ms);
         let (status, cold_start_us) = execute_component(
             &mut store,
-            &cached.component,
-            &linker,
+            &cached,
             wasi_standard,
             cold_start_begin,
             timeout_dur,
@@ -279,19 +277,6 @@ impl SandboxRuntime {
         Ok(store)
     }
 
-    fn build_linker(
-        &self,
-        wasi_standard: WasiStandard,
-    ) -> Result<Linker<SandboxStoreState>, SandboxError> {
-        let mut linker = Linker::new(&self.engine);
-        match wasi_standard {
-            WasiStandard::Preview2 => p2::add_p2_to_linker(&mut linker),
-            WasiStandard::Preview3 => p3::add_p3_to_linker(&mut linker),
-        }
-        .map_err(|err| SandboxError::InstantiationFailed(err.to_string()))?;
-        Ok(linker)
-    }
-
     fn load_or_compile(
         &self,
         bytes: &[u8],
@@ -303,7 +288,18 @@ impl SandboxRuntime {
         }
         let component = Component::from_binary(&self.engine, bytes)
             .map_err(|err| SandboxError::CompilationFailed(err.to_string()))?;
-        let entry = CachedComponent { component, inspect };
+        let linker = match inspect.wasi_standard {
+            WasiStandard::Preview2 => &self.p2_linker,
+            WasiStandard::Preview3 => &self.p3_linker,
+        };
+        let instance_pre = linker
+            .instantiate_pre(&component)
+            .map_err(|err| SandboxError::InstantiationFailed(err.to_string()))?;
+        let entry = CachedComponent {
+            component,
+            instance_pre,
+            inspect,
+        };
         self.cache.insert(digest, entry.clone());
         Ok(entry)
     }
@@ -311,8 +307,7 @@ impl SandboxRuntime {
 
 async fn execute_component(
     store: &mut Store<SandboxStoreState>,
-    component: &Component,
-    linker: &Linker<SandboxStoreState>,
+    cached: &CachedComponent,
     wasi_standard: WasiStandard,
     cold_start_begin: Instant,
     timeout_dur: Duration,
@@ -320,13 +315,12 @@ async fn execute_component(
 ) -> Result<(ExecutionStatus, u64), SandboxError> {
     match wasi_standard {
         WasiStandard::Preview2 => {
-            let command = wasmtime_wasi::p2::bindings::Command::instantiate_async(
-                &mut *store,
-                component,
-                linker,
-            )
-            .await
-            .map_err(|err| SandboxError::InstantiationFailed(err.to_string()))?;
+            let pre = wasmtime_wasi::p2::bindings::CommandPre::new(cached.instance_pre.clone())
+                .map_err(|err| SandboxError::InstantiationFailed(err.to_string()))?;
+            let command = pre
+                .instantiate_async(&mut *store)
+                .await
+                .map_err(|err| SandboxError::InstantiationFailed(err.to_string()))?;
             let cold_us = u64::try_from(cold_start_begin.elapsed().as_micros()).unwrap_or(u64::MAX);
 
             let outcome = drive_with_preemption(
@@ -338,13 +332,12 @@ async fn execute_component(
             Ok((classify_outcome(outcome, &store.data().limiter), cold_us))
         }
         WasiStandard::Preview3 => {
-            let command = wasmtime_wasi::p3::bindings::Command::instantiate_async(
-                &mut *store,
-                component,
-                linker,
-            )
-            .await
-            .map_err(|err| SandboxError::InstantiationFailed(err.to_string()))?;
+            let pre = wasmtime_wasi::p3::bindings::CommandPre::new(cached.instance_pre.clone())
+                .map_err(|err| SandboxError::InstantiationFailed(err.to_string()))?;
+            let command = pre
+                .instantiate_async(&mut *store)
+                .await
+                .map_err(|err| SandboxError::InstantiationFailed(err.to_string()))?;
             let cold_us = u64::try_from(cold_start_begin.elapsed().as_micros()).unwrap_or(u64::MAX);
 
             let outcome = drive_with_preemption(

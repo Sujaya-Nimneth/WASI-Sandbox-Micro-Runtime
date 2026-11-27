@@ -5,9 +5,11 @@ use std::time::Duration;
 
 use sandbox_vfs::BaseLayer;
 use tokio::sync::Semaphore;
+use wasmtime::component::Linker;
 use wasmtime::{Config, Engine, InstanceAllocationStrategy, PoolingAllocationConfig};
 
 use crate::cache::ComponentCache;
+use crate::compat::{SandboxStoreState, p2, p3};
 use crate::error::SandboxError;
 
 /// Configuration for the embeddable [`SandboxRuntime`].
@@ -43,6 +45,8 @@ impl Default for RuntimeConfig {
 /// Multi-tenant Wasmtime pooling micro-runtime with epoch preemption and component caching.
 pub struct SandboxRuntime {
     pub(crate) engine: Engine,
+    pub(crate) p2_linker: Linker<SandboxStoreState>,
+    pub(crate) p3_linker: Linker<SandboxStoreState>,
     pub(crate) cache: ComponentCache,
     pub(crate) semaphore: Arc<Semaphore>,
     pub(crate) config: RuntimeConfig,
@@ -100,8 +104,17 @@ impl SandboxRuntime {
         let default_base_layer =
             BaseLayer::from_fixture_name(config.default_vfs_fixture.as_deref());
 
+        let mut p2_linker = Linker::new(&engine);
+        p2::add_p2_to_linker(&mut p2_linker)
+            .map_err(|err| SandboxError::Internal(format!("failed to build p2 linker: {err}")))?;
+        let mut p3_linker = Linker::new(&engine);
+        p3::add_p3_to_linker(&mut p3_linker)
+            .map_err(|err| SandboxError::Internal(format!("failed to build p3 linker: {err}")))?;
+
         Ok(Self {
             engine,
+            p2_linker,
+            p3_linker,
             cache: ComponentCache::new(config.component_cache_capacity),
             semaphore: Arc::new(Semaphore::new(config.max_concurrency.max(1))),
             config,
