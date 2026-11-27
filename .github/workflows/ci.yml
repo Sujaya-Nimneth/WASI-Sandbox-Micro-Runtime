@@ -15,8 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.0
           components: rustfmt, clippy
           targets: wasm32-wasip2, wasm32-wasip3
       - uses: Swatinem/rust-cache@v2
@@ -32,7 +33,6 @@ jobs:
   web-check:
     name: Web Playground Check
     runs-on: ubuntu-latest
-    if: hashFiles('web/package.json') != ''
     defaults:
       run:
         working-directory: web
