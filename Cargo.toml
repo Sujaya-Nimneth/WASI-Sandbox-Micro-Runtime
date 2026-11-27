@@ -1,0 +1,100 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/sandbox-policy",
+    "crates/sandbox-vfs",
+    "crates/sandbox-core",
+    "crates/sandbox-server",
+    "crates/sandbox-cli",
+]
+exclude = ["guests"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0 OR MIT"
+repository = "https://github.com/Sujaya-Nimneth/WASI-Sandbox-Micro-Runtime"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[workspace.dependencies]
+# Internal workspace crates
+sandbox-policy = { path = "crates/sandbox-policy" }
+sandbox-vfs = { path = "crates/sandbox-vfs" }
+sandbox-core = { path = "crates/sandbox-core" }
+
+# WebAssembly & WASI Runtime (Wasmtime 51.0.0; LTS alternative: 48.0.10)
+wasmtime = { version = "51.0.0", features = ["component-model", "async", "pooling-allocator", "cranelift"] }
+wasmtime-wasi = { version = "51.0.0", features = ["p2", "p3"] }
+wasmtime-wasi-http = { version = "51.0.0", features = ["p3"] }
+wasmparser = "0.263.0"
+
+# Async Runtime & Utilities
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "io-util"] }
+tokio-util = { version = "0.7.20", features = ["rt", "io"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+futures = "0.3.34"
+async-trait = "0.1.92"
+bytes = "1.12.2"
+
+# HTTP Control Plane & Egress Proxy
+axum = { version = "0.8.9", features = ["ws", "multipart", "macros"] }
+tower = { version = "0.5.3", features = ["limit", "timeout", "util"] }
+tower-http = { version = "0.7.1", features = ["cors", "fs", "limit", "trace", "compression-gzip", "set-header"] }
+http = "1.5.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.0", features = ["client", "http1", "http2"] }
+hyper-util = { version = "0.1.21", features = ["tokio", "client-legacy", "http1", "http2"] }
+hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "http2", "ring", "tls12", "webpki-roots"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "tls12", "std"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1.0.11"
+hickory-resolver = "0.26.4"
+
+# Policy, Validation, Rate Limiting & Serialization
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "1.2.2"
+schemars = "1.0.0"
+ipnet = { version = "2.11.0", features = ["serde"] }
+url = { version = "2.5.9", features = ["serde"] }
+globset = "0.4.21"
+governor = "0.10.4"
+
+# Determinism, Concurrency, Crypto, Timestamps & Diagnostics
+rand = "0.10.3"
+rand_chacha = "0.10.0"
+sha2 = "0.11.1"
+base64 = "0.23.1"
+jiff = { version = "0.1.26", features = ["serde"] }
+uuid = { version = "1.29.3", features = ["v7", "serde"] }
+parking_lot = "0.13.0"
+dashmap = "6.2.1"
+thiserror = "2.0.19"
+anyhow = "1.0.105"
+tracing = "0.1.40"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json", "fmt"] }
+
+# CLI & Benchmarks
+clap = { version = "4.6.10", features = ["derive", "env"] }
+hdrhistogram = "7.6.0"
+sysinfo = "0.38.4"
+
+# Dev / Test Dependencies
+wat = "1.256.0"
+proptest = "1.12.0"
+wiremock = "0.6.5"
+criterion = { version = "0.8.2", features = ["async_tokio", "html_reports"] }
+tempfile = "3.27.0"
+assert_cmd = "2.2.2"
+predicates = "3.1.4"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "multipart", "rustls", "stream"] }
