@@ -1,15 +1,18 @@
 use std::collections::{HashMap, VecDeque};
 
 use parking_lot::Mutex;
-use wasmtime::component::Component;
+use wasmtime::component::{Component, InstancePre};
 
+use crate::compat::SandboxStoreState;
 use crate::validator::ComponentInspect;
 
-/// Cached pre-compiled Wasmtime component paired with its pre-flight inspection metadata.
+/// Cached pre-compiled Wasmtime component paired with its pre-linked [`InstancePre`].
 #[derive(Clone)]
 pub struct CachedComponent {
-    /// Compiled Wasmtime component ready for instant pooled instantiation.
+    /// Compiled Wasmtime component.
     pub component: Component,
+    /// Pre-linked instance template ready for sub-millisecond pooled instantiation.
+    pub instance_pre: InstancePre<SandboxStoreState>,
     /// Structural inspection metadata.
     pub inspect: ComponentInspect,
 }
