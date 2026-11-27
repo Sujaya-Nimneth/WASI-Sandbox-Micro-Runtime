@@ -26,6 +26,8 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run workspace tests
         run: cargo test --workspace
+      - name: Run adversarial isolation suite (release)
+        run: cargo test -p sandbox-core --test adversarial --release
 
   web-check:
     name: Web Playground Check
