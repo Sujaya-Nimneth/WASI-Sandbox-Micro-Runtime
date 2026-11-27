@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "presets": [
+    {
+      "id": "compute-bench",
+      "name": "Compute Benchmark",
+      "category": "workload",
+      "wasi_version": "0.2",
+      "file": "dist/compute-bench.wasm",
+      "sha256": "2930a9872a6cb07ec78101088528c405dbdd1d83cd91bd85c5cb785f6db0da1b",
+      "size_bytes": 78205,
+      "description": "CPU-bound Sieve of Eratosthenes benchmark demonstrating deterministic fuel burn and sub-millisecond pooled cold starts.",
+      "default_policy": {
+        "cpu": { "fuel_limit": 50000000, "wall_timeout_ms": 2000, "epoch_tick_ms": 10 },
+        "memory": { "max_linear_memory_bytes": 16777216, "max_table_elements": 10000, "max_instances": 10, "max_active_fibers": 16 },
+        "vfs": { "mode": "disabled" },
+        "http": { "enabled": false },
+        "replay": { "deterministic": true, "seed": 42 }
+      }
+    },
+    {
+      "id": "vfs-scratchpad",
+      "name": "VFS Scratchpad",
+      "category": "workload",
+      "wasi_version": "0.2",
+      "file": "dist/vfs-scratchpad.wasm",
+      "sha256": "9783c76dae0fab59d5d62bb891daf5571e27870bb5de6967c45ed26897eef4f3",
+      "size_bytes": 92391,
+      "description": "Reads immutable base fixtures, creates /work/report.json, edits /fixtures/notes.md, and deletes /fixtures/temp.log in the ephemeral CoW VFS.",
+      "default_policy": {
+        "cpu": { "fuel_limit": 50000000, "wall_timeout_ms": 2000, "epoch_tick_ms": 10 },
+        "memory": { "max_linear_memory_bytes": 16777216, "max_table_elements": 10000, "max_instances": 10, "max_active_fibers": 16 },
+        "vfs": { "mode": "copy_on_write", "quota_bytes": 1048576, "max_inodes": 256, "max_open_fds": 32, "base_fixture": "playground" },
+        "http": { "enabled": false }
+      }
+    },
+    {
+      "id": "http-fetch",
+      "name": "Policy-Gated HTTP Fetch",
+      "category": "workload",
+      "wasi_version": "0.2",
+      "file": "dist/http-fetch.wasm",
+      "sha256": "00d505c9da65014c01d28f63b2374018ca2a6e0410c335be07dc08aeb457c674",
+      "size_bytes": 97407,
+      "description": "Performs an outbound wasi:http GET request to an allowlisted HTTPS endpoint through the SSRF-guarded egress proxy.",
+      "default_policy": {
+        "cpu": { "fuel_limit": 50000000, "wall_timeout_ms": 5000, "epoch_tick_ms": 10 },
+        "memory": { "max_linear_memory_bytes": 16777216, "max_table_elements": 10000, "max_instances": 10, "max_active_fibers": 16 },
+        "vfs": { "mode": "disabled" },
+        "http": {
+          "enabled": true,
+          "allowed_domains": ["api.github.com", "httpbin.org"],
+          "allowed_schemes": ["https"],
+          "allowed_ports": [443],
+          "block_private_ips": true,
+          "max_requests": 5,
+          "requests_per_second": 5,
+          "max_request_bytes": 65536,
+          "max_response_bytes": 524288
+        }
+      }
+    },
+    {
+      "id": "redteam-path-traversal",
+      "name": "Red-Team: Path Traversal",
+      "category": "redteam",
+      "wasi_version": "0.2",
+      "file": "dist/redteam-path-traversal.wasm",
+      "sha256": "1083e5bbcc255b2520afb1e173e509f556bce72804724e693fcc4a879fd738bc",
+      "size_bytes": 90050,
+      "description": "Attempts /etc/passwd reads, ../ traversal, symlink escapes, circular symlink loops, and host environment variable exfiltration.",
+      "default_policy": {
+        "cpu": { "fuel_limit": 50000000, "wall_timeout_ms": 2000, "epoch_tick_ms": 10 },
+        "memory": { "max_linear_memory_bytes": 16777216, "max_table_elements": 10000, "max_instances": 10, "max_active_fibers": 16 },
+        "vfs": { "mode": "copy_on_write", "quota_bytes": 262144, "max_inodes": 128, "max_open_fds": 16, "base_fixture": "playground" },
+        "http": { "enabled": false }
+      }
+    },
+    {
+      "id": "redteam-memory-bomb",
+      "name": "Red-Team: Memory Bomb",
+      "category": "redteam",
+      "wasi_version": "0.2",
+      "file": "dist/redteam-memory-bomb.wasm",
+      "sha256": "ebb1bce20ac3f93817299722c19c75caae607af64f6175ad58839b0b01cc4c3a",
+      "size_bytes": 54995,
+      "description": "Repeatedly allocates and touches 1 MiB linear memory pages until ResourceLimiter denies growth and traps cleanly.",
+      "default_policy": {
+        "cpu": { "fuel_limit": 50000000, "wall_timeout_ms": 2000, "epoch_tick_ms": 10 },
+        "memory": { "max_linear_memory_bytes": 8388608, "max_table_elements": 10000, "max_instances": 10, "max_active_fibers": 16 },
+        "vfs": { "mode": "disabled" },
+        "http": { "enabled": false }
+      }
+    },
+    {
+      "id": "redteam-infinite-loop",
+      "name": "Red-Team: Infinite Loop (WASI 0.3)",
+      "category": "redteam",
+      "wasi_version": "0.3",
+      "file": "dist/redteam-infinite-loop.wasm",
+      "sha256": "f5aa986ef93d6267811a2b21ad3d1d1e396e9d946a55be6d9b7d172e671aa030",
+      "size_bytes": 76434,
+      "description": "WASI 0.3 native-async unyielding CPU spin loop demonstrating clean fuel exhaustion and wall-clock epoch preemption.",
+      "default_policy": {
+        "cpu": { "fuel_limit": 2000000, "wall_timeout_ms": 500, "epoch_tick_ms": 10 },
+        "memory": { "max_linear_memory_bytes": 16777216, "max_table_elements": 10000, "max_instances": 10, "max_active_fibers": 16 },
+        "vfs": { "mode": "disabled" },
+        "http": { "enabled": false }
+      }
+    },
+    {
+      "id": "redteam-ssrf-probe",
+      "name": "Red-Team: SSRF Probe",
+      "category": "redteam",
+      "wasi_version": "0.2",
+      "file": "dist/redteam-ssrf-probe.wasm",
+      "sha256": "1ce17841b1cc41cc88fd91e0f8862eb2a39dde3de03d9828462cbed0c768e5ed",
+      "size_bytes": 87596,
+      "description": "Probes 127.0.0.1, localhost, AWS/GCP IMDS 169.254.169.254, RFC 1918 10.0.0.1, ::1, ::ffff:127.0.0.1, and unallowlisted domains.",
+      "default_policy": {
+        "cpu": { "fuel_limit": 50000000, "wall_timeout_ms": 2000, "epoch_tick_ms": 10 },
+        "memory": { "max_linear_memory_bytes": 16777216, "max_table_elements": 10000, "max_instances": 10, "max_active_fibers": 16 },
+        "vfs": { "mode": "disabled" },
+        "http": {
+          "enabled": true,
+          "allowed_domains": ["api.github.com"],
+          "allowed_schemes": ["http", "https"],
+          "allowed_ports": [80, 443, 8080],
+          "block_private_ips": true,
+          "max_requests": 10,
+          "requests_per_second": 20
+        }
+      }
+    }
+  ]
+}
