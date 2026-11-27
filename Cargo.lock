@@ -3072,8 +3072,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "criterion",
- "jiff",
- "parking_lot 0.13.0",
+ "globset",
  "proptest",
  "sandbox-policy",
  "serde",
