@@ -69,13 +69,13 @@ impl SandboxRuntime {
         pooling.total_component_instances(config.pool_slots);
         pooling.total_core_instances(config.pool_slots.saturating_mul(4));
         pooling.max_core_instances_per_component(32);
-        pooling.total_memories(config.pool_slots);
+        pooling.total_memories(config.pool_slots.saturating_mul(2));
         pooling.max_memories_per_component(4);
         pooling.max_memory_size(config.pool_max_memory_size);
-        pooling.total_tables(config.pool_slots);
+        pooling.total_tables(config.pool_slots.saturating_mul(4));
         pooling.max_tables_per_component(8);
         pooling.table_elements(20_000);
-        pooling.total_stacks(config.pool_slots);
+        pooling.total_stacks(config.pool_slots.saturating_mul(2));
         pooling.max_unused_warm_slots(config.pool_slots.min(128));
 
         wt_config.allocation_strategy(InstanceAllocationStrategy::Pooling(pooling));
