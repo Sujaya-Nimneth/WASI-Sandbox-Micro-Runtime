@@ -1,26 +1,34 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use sandbox_policy::PolicySpec;
-use sandbox_vfs::VfsDiff;
+use sandbox_vfs::{BaseLayer, VfsInstance};
+use serde_json::json;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::{Store, Trap};
 use wasmtime_wasi::{I32Exit, WasiCtx};
+use wasmtime_wasi_http::WasiHttpCtx;
 
 use crate::cache::CachedComponent;
 use crate::compat::{SandboxStoreState, p2, p3};
+use crate::deterministic::{SandboxMonotonicClock, SandboxRng, SandboxWallClock};
 use crate::engine::SandboxRuntime;
 use crate::error::SandboxError;
+use crate::http_proxy::{DnsResolver, SandboxHttpHooks};
 use crate::limiter::SandboxResourceLimiter;
-use crate::report::{ExecutionReport, ExecutionStatus, StreamChunk, TrapKind, WasiStandard};
+use crate::report::{
+    Decision, ExecutionReport, ExecutionStatus, StreamChunk, TraceCategory, TrapKind, WasiStandard,
+};
 use crate::stdio::{BoundedCapturePipe, StdioKind};
+use crate::tracer::HostcallTracer;
 use crate::validator::{ComponentInspect, MAX_UPLOAD_WASM_BYTES, validate_wasm_bytes};
 
 /// Request payload specifying WebAssembly bytes, policy, arguments, and cancellation controls.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RunRequest {
     /// Raw WebAssembly component binary bytes.
     pub wasm_bytes: Vec<u8>,
@@ -32,6 +40,10 @@ pub struct RunRequest {
     pub max_wasm_bytes: usize,
     /// Optional cancellation token triggered on client disconnect or user abort.
     pub cancel_token: CancellationToken,
+    /// Optional base layer override (defaults to fixture named in `policy.vfs.base_fixture`).
+    pub base_layer: Option<Arc<BaseLayer>>,
+    /// Optional custom DNS resolver (used in tests for deterministic SSRF/DNS-rebinding simulation).
+    pub dns_resolver: Option<Arc<dyn DnsResolver>>,
 }
 
 impl RunRequest {
@@ -44,6 +56,8 @@ impl RunRequest {
             args: Vec::new(),
             max_wasm_bytes: MAX_UPLOAD_WASM_BYTES,
             cancel_token: CancellationToken::new(),
+            base_layer: None,
+            dns_resolver: None,
         }
     }
 }
@@ -87,6 +101,30 @@ impl SandboxRuntime {
         let wasi_standard = cached.inspect.wasi_standard;
         let fuel_limit = req.policy.cpu.fuel_limit;
 
+        let tracer = Arc::new(HostcallTracer::new(
+            req.policy.trace.max_events,
+            stream_tx.clone(),
+        ));
+        tracer.record(
+            TraceCategory::Lifecycle,
+            "run.start",
+            &cached.inspect.sha256,
+            Decision::Allowed,
+            None,
+            json!({
+                "wasi_standard": format!("{wasi_standard:?}"),
+                "deterministic": req.policy.replay.deterministic,
+                "vfs_mode": format!("{:?}", req.policy.vfs.mode),
+                "http_enabled": req.policy.http.enabled,
+            }),
+        );
+
+        let base_layer = self.resolve_base_layer(&req);
+        let vfs = Arc::new(Mutex::new(VfsInstance::new(
+            base_layer,
+            req.policy.vfs.clone(),
+        )?));
+
         let stdout_pipe = BoundedCapturePipe::new(
             StdioKind::Stdout,
             req.policy.trace.max_stdout_bytes,
@@ -95,11 +133,17 @@ impl SandboxRuntime {
         let stderr_pipe = BoundedCapturePipe::new(
             StdioKind::Stderr,
             req.policy.trace.max_stderr_bytes,
-            stream_tx,
+            stream_tx.clone(),
         );
 
         let cold_start_begin = Instant::now();
-        let mut store = self.build_store(&req, stdout_pipe.clone(), stderr_pipe.clone())?;
+        let mut store = self.build_store(
+            &req,
+            Arc::clone(&vfs),
+            Arc::clone(&tracer),
+            stdout_pipe.clone(),
+            stderr_pipe.clone(),
+        )?;
         let linker = self.build_linker(wasi_standard)?;
 
         let pre_start = Instant::now();
@@ -118,11 +162,19 @@ impl SandboxRuntime {
         let exec_ms = u64::try_from(pre_start.elapsed().as_millis()).unwrap_or(u64::MAX);
         let fuel_used = fuel_limit.saturating_sub(store.get_fuel().unwrap_or(0));
         let peak_mem_kb = store.data().limiter.peak_mem_kb();
-        let (stdout, stdout_truncated) = stdout_pipe.snapshot();
-        let (stderr, stderr_truncated) = stderr_pipe.snapshot();
+        record_terminal_trace(&tracer, &status, fuel_used, exec_ms);
 
         drop(store);
         drop(permit);
+
+        let vfs_diff = vfs.lock().compute_diff();
+        if let Some(tx) = &stream_tx {
+            let _ = tx.send(StreamChunk::VfsDiff(vfs_diff.clone()));
+        }
+
+        let (stdout, stdout_truncated) = stdout_pipe.snapshot();
+        let (stderr, stderr_truncated) = stderr_pipe.snapshot();
+        let (trace_events, dropped_trace_events) = tracer.snapshot();
 
         Ok(ExecutionReport {
             run_id,
@@ -137,15 +189,27 @@ impl SandboxRuntime {
             stderr,
             stdout_truncated,
             stderr_truncated,
-            trace_events: Vec::new(),
-            dropped_trace_events: 0,
-            vfs_diff: VfsDiff::default(),
+            trace_events,
+            dropped_trace_events,
+            vfs_diff,
+        })
+    }
+
+    fn resolve_base_layer(&self, req: &RunRequest) -> Arc<BaseLayer> {
+        req.base_layer.clone().unwrap_or_else(|| {
+            if req.policy.vfs.base_fixture.is_some() {
+                BaseLayer::from_fixture_name(req.policy.vfs.base_fixture.as_deref())
+            } else {
+                Arc::clone(&self.default_base_layer)
+            }
         })
     }
 
     fn build_store(
         &self,
         req: &RunRequest,
+        vfs: Arc<Mutex<VfsInstance>>,
+        tracer: Arc<HostcallTracer>,
         stdout_pipe: BoundedCapturePipe,
         stderr_pipe: BoundedCapturePipe,
     ) -> Result<Store<SandboxStoreState>, SandboxError> {
@@ -159,10 +223,50 @@ impl SandboxRuntime {
             builder.env(k, v);
         }
 
+        builder.wall_clock(SandboxWallClock::new(
+            req.policy.replay.clone(),
+            Arc::clone(&tracer),
+        ));
+        builder.monotonic_clock(SandboxMonotonicClock::new(
+            req.policy.replay.clone(),
+            Arc::clone(&tracer),
+        ));
+        builder.secure_random(SandboxRng::new(
+            &req.policy.replay,
+            0x5A17_0001,
+            "wasi:random/random",
+            Arc::clone(&tracer),
+        ));
+        builder.insecure_random(SandboxRng::new(
+            &req.policy.replay,
+            0x5A17_0002,
+            "wasi:random/insecure",
+            Arc::clone(&tracer),
+        ));
+        if req.policy.replay.deterministic {
+            let seed128 = u128::from(req.policy.replay.seed)
+                | (u128::from(req.policy.replay.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)) << 64);
+            builder.insecure_random_seed(seed128);
+        }
+
+        let http_hooks = SandboxHttpHooks::new(
+            req.policy.http.clone(),
+            Arc::clone(&tracer),
+            req.dns_resolver.clone(),
+        );
+
         let state = SandboxStoreState {
             ctx: builder.build(),
             table: ResourceTable::new(),
-            limiter: SandboxResourceLimiter::new(req.policy.memory.clone()),
+            limiter: SandboxResourceLimiter::new(
+                req.policy.memory.clone(),
+                Some(Arc::clone(&tracer)),
+            ),
+            vfs,
+            vfs_policy: req.policy.vfs.clone(),
+            tracer,
+            http_ctx: WasiHttpCtx::new(),
+            http_hooks,
         };
 
         let mut store = Store::new(&self.engine, state);
@@ -280,6 +384,36 @@ where
         () = cancel.cancelled() => PreemptOutcome::Cancelled,
         () = tokio::time::sleep(timeout) => PreemptOutcome::TimedOut,
         res = fut => PreemptOutcome::Finished(res),
+    }
+}
+
+fn record_terminal_trace(
+    tracer: &HostcallTracer,
+    status: &ExecutionStatus,
+    fuel_used: u64,
+    exec_ms: u64,
+) {
+    match status {
+        ExecutionStatus::Exited(code) => {
+            tracer.record(
+                TraceCategory::Lifecycle,
+                "run.exit",
+                "wasi:cli/run",
+                Decision::Allowed,
+                None,
+                json!({ "exit_code": code, "fuel_used": fuel_used, "exec_ms": exec_ms }),
+            );
+        }
+        ExecutionStatus::Trapped(kind) => {
+            tracer.record(
+                TraceCategory::Trap,
+                "run.trap",
+                "wasi:cli/run",
+                Decision::Denied,
+                Some("runtime.preemption".into()),
+                json!({ "trap": kind, "fuel_used": fuel_used, "exec_ms": exec_ms }),
+            );
+        }
     }
 }
 
