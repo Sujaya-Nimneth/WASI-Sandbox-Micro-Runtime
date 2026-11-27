@@ -1,0 +1,7 @@
+[package]
+name = "redteam-ssrf-probe"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+wasip2 = { workspace = true }
