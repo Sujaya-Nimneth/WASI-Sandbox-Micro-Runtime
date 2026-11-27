@@ -1,0 +1,19 @@
+services:
+  wasi-sandbox:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: wasi-sandbox:v1
+    ports:
+      - "8080:8080"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SANDBOX_BIND: "0.0.0.0:8080"
+      SANDBOX_GUESTS_DIR: "/app/guests"
+      SANDBOX_STATIC_DIR: "/app/web/dist"
+      SANDBOX_MAX_CONCURRENCY: "128"
+    restart: unless-stopped

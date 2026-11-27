@@ -1,0 +1,13 @@
+target/
+guests/target/
+web/node_modules/
+web/dist/
+web/.vite/
+web/playwright-report/
+web/test-results/
+.git/
+*.log
+*.profraw
+*.profdata
+*.tsbuildinfo
+.DS_Store
