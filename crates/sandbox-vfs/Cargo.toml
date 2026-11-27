@@ -10,8 +10,7 @@ workspace = true
 
 [dependencies]
 bytes.workspace = true
-jiff.workspace = true
-parking_lot.workspace = true
+globset.workspace = true
 sandbox-policy.workspace = true
 serde.workspace = true
 sha2.workspace = true
